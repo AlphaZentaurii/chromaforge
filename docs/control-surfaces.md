@@ -27,7 +27,7 @@ Code: `crates/surface` (`lcc-surface`, L2), `crates/ui-egui/src/surface.rs`, `pa
 
 ## Settings schema (`control-surfaces.json`)
 
-Located in `<config>` (`CHROMAFORGE_CONFIG_DIR`). Migrates once from `[legacy] settings_dirs` in `brand.toml` if absent. Settings v4 merged v3's `Masking`/`Mask` pages into one `Masks` page (with toast notification). `.lcsurface` exports one `profiles[]` entry.
+Located in `<config>` (`CHROMAFORGE_CONFIG_DIR`). Migrates once from `[legacy] settings_dirs` in `brand.toml` if absent. Settings v4 merged v3's `Masking`/`Mask` pages into one `Masks` page (with toast notification). `.lcsurface` exports one `profiles[]` entry plus `version`, the settings format it is written in: import migrates an older one, refuses a newer one, and needs `base` or `pages` (a file without `version` is taken as it is).
 
 - **Bindings (`kind`)**: `value {target}`, `command {command, params?}`, `modifier {modifier: fine|coarse}`, `pageNext {group?: keys|dials}`, `pagePrevious {group?}`, `page {page}`, `profile {profile}`, `profileNext`, `reset`, `applyToSelected`, `followContext`.
 - **Targets**: `develop.controls` ids (incl. indexed `pointColor.0.hueShift`), `mask.<field>` (`exposure`, `contrast`, `highlights`, `shadows`, `whites`, `blacks`, `temp`, `tint`, `texture`, `clarity`, `dehaze`, `hue`, `saturation`, `sharpness`, `noise`, `moire`, `defringe`, `amount` — edits active mask or next mask defaults), `ui.brushSize`, `ui.brushFeather`, `ui.brushFlow`, `ui.removeSize`, `ui.removeFeather`, `ui.removeOpacity`, `ui.zoom`.

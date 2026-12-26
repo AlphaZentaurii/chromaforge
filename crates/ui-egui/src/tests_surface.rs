@@ -912,3 +912,57 @@ fn a_loupedeck_profile_is_recognised_without_an_early_device_name() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn run(h: &mut Headless, command: &str, params: Value) -> Value {
+    h.app.run(command, params).unwrap_or_else(|e| panic!("{command}: {e}"))
+}
+
+/// A layout file says what format it is: it is migrated like the settings file, a newer one is refused, and a JSON
+/// object that is no layout is not an empty profile.
+#[test]
+fn a_layout_file_is_checked_and_migrated_on_import() {
+    use lcc_surface::Binding;
+    use lcc_surface::settings::FORMAT_VERSION;
+    let dir = lcc_testkit::TempDir::new("lc-surface-layout");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("mine.lcsurface");
+    let mut h = demo();
+    let written = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = written.clone();
+    h.app.services.write = Some(Box::new(move |_: &str, b: &[u8]| {
+        *sink.lock().unwrap() = b.to_vec();
+        Ok(())
+    }));
+    run(&mut h, "surface.export", json!({"path": path.to_string_lossy()}));
+    let exported: Value = serde_json::from_slice(&written.lock().unwrap()).unwrap();
+    assert_eq!(exported["version"], FORMAT_VERSION, "{exported}");
+
+    let count = |h: &Headless| h.app.surface.settings().profiles.len();
+    let n = count(&h);
+    for bad in [json!({}), json!({"name": "only a name"}), json!({"controls": {}}), json!([1]), {
+        let mut newer = exported.clone();
+        newer["version"] = json!(FORMAT_VERSION + 1);
+        newer
+    }] {
+        std::fs::write(&path, bad.to_string()).unwrap();
+        let r = import_file(&mut h, &path);
+        assert_eq!(r["ok"], false, "{bad}: {r}");
+        assert_eq!(count(&h), n, "{bad}");
+    }
+
+    // this format, and a file from before layout files said theirs: taken as they are
+    let binding = json!({"kind": "value", "target": "light.exposure"});
+    for (i, doc) in [exported, json!({"name": "Bare", "base": {"dial": binding}})].into_iter().enumerate() {
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let r = import_file(&mut h, &path);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(count(&h), n + i + 1);
+    }
+
+    // format 1 had the two encoders the other way round
+    std::fs::write(&path, json!({"version": 1, "name": "Old", "base": {"dial": binding}}).to_string()).unwrap();
+    assert_eq!(import_file(&mut h, &path)["ok"], true);
+    let old = h.app.surface.settings().profiles.iter().find(|p| p.name == "Old").unwrap();
+    assert_eq!(old.base.get("roller"), Some(&Binding::value("light.exposure")), "{:?}", old.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}

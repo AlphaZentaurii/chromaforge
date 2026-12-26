@@ -553,6 +553,8 @@
   "{n} warning{}: {first}": "გაფრთხილებები: {n}, {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "{n} კადრიანი Pixel Shift სერიები ჯერ არ არის მხარდაჭერილი",
   "{path} · {count} photos": "{path} · {count} ფოტო",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: შექმნილია {app}-ის უფრო ახალი ვერსიით (განლაგების ფორმატი {format})",
+  "{path}: not a surface layout file ({why})": "{path}: ეს არ არის მართვის მოწყობილობის განლაგების ფაილი ({why})",
   "{people} people selected ({faces} confirmed faces)": "არჩეულია {people} ადამიანი ({faces} დადასტურებული სახე)",
   "{people} people selected ({faces} confirmed faces).": "არჩეულია {people} ადამიანი ({faces} დადასტურებული სახე).",
   "{photos} catalog records processed; {collections} collections.": "დამუშავდა კატალოგის ჩანაწერი: {photos}; კოლექციები: {collections}.",

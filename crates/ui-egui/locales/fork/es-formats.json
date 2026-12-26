@@ -477,6 +477,8 @@
   "{n} warning{}: {first}": "{n} aviso(s): {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "Las series Pixel Shift de {n} disparos aún no son compatibles",
   "{path} · {count} photos": "{path} · {count} fotos",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: de una versión más reciente de {app} (formato de diseño {format})",
+  "{path}: not a surface layout file ({why})": "{path}: no es un archivo de diseño de controlador ({why})",
   "{people} people selected ({faces} confirmed faces)": "{people} personas seleccionadas ({faces} caras confirmadas)",
   "{people} people selected ({faces} confirmed faces).": "{people} personas seleccionadas ({faces} caras confirmadas).",
   "{photos} photo(s) selected for print": "{photos} foto(s) seleccionada(s) para imprimir",

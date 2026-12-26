@@ -1238,7 +1238,14 @@ fn import(app: &mut LccApp, p: &Value) -> Result<Value, String> {
         json!({"profile": name, "report": report})
     } else if lower.ends_with(".lcsurface") {
         let text = String::from_utf8_lossy(&bytes);
-        let mut profile: ls::Profile = serde_json::from_str(&text).map_err(|e| format!("{path}: not a surface layout file ({e})"))?;
+        let mut profile = ls::settings::layout_from_json(&text).map_err(|e| match e {
+            ls::settings::LayoutError::NotALayout(why) => {
+                crate::i18n::tr_format!("{path}: not a surface layout file ({why})", path = path, why = why)
+            }
+            ls::settings::LayoutError::Newer(format) => {
+                crate::i18n::tr_format!("{path}: from a newer version of {app} (layout format {format})", path = path, format = format)
+            }
+        })?;
         profile.name = unique_profile_name(&s, if profile.name.trim().is_empty() { "Imported" } else { &profile.name });
         let name = profile.name.clone();
         s.profiles.push(profile);
@@ -1270,7 +1277,7 @@ fn export(app: &mut LccApp, p: &Value) -> Result<Value, String> {
     let path = p.get("path").and_then(Value::as_str).ok_or("surface.export: give `path`")?;
     let name = p.get("profile").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| app.surface.settings().profile.clone());
     let profile = app.surface.settings().profiles.iter().find(|q| q.name == name).ok_or_else(|| format!("surface.export: no profile `{name}`"))?;
-    let text = serde_json::to_string_pretty(profile).map_err(|e| e.to_string())?;
+    let text = ls::settings::layout_to_json(profile).map_err(|e| e.to_string())?;
     match app.services.write.as_mut() {
         Some(w) => w(path, text.as_bytes())?,
         None => return Err("files can't be written here".into()),

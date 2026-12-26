@@ -539,6 +539,8 @@
   "{n} warning{}: {first}": "{n} cảnh báo: {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "Chưa hỗ trợ chuỗi Pixel Shift {n} lần chụp",
   "{path} · {count} photos": "{path} · {count} ảnh",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: được tạo bởi phiên bản {app} mới hơn (định dạng bố cục {format})",
+  "{path}: not a surface layout file ({why})": "{path}: không phải tệp bố cục bộ điều khiển ({why})",
   "{people} people selected ({faces} confirmed faces)": "Đã chọn {people} người ({faces} khuôn mặt đã xác nhận)",
   "{people} people selected ({faces} confirmed faces).": "Đã chọn {people} người ({faces} khuôn mặt đã xác nhận).",
   "{photos} catalog records processed; {collections} collections.": "Đã xử lý {photos} bản ghi catalog; {collections} bộ sưu tập.",
