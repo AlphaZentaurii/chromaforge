@@ -161,9 +161,7 @@ fn float_file(color: [f32; 2], alpha: [f32; 2]) -> Vec<u8> {
 
 #[test]
 fn a_float_merged_image_loses_its_white_matte_and_keeps_values_past_white() {
-    let pixel = |color: f32, alpha: f32, x: usize| {
-        lcc_codecs::decode(&float_file([color; 2], [alpha; 2]), Default::default()).unwrap().image.data[x]
-    };
+    let pixel = |color: f32, alpha: f32, x: usize| lcc_codecs::decode(&float_file([color; 2], [alpha; 2]), Default::default()).unwrap().image.data[x];
     // straight 0.5 and 3.0 at a quarter cover, matted
     for straight in [0.5f32, 3.0] {
         let matted = straight * 0.25 + 0.75;
