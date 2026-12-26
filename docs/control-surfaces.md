@@ -14,7 +14,7 @@ Code: `crates/surface` (`lcc-surface`, L2), `crates/ui-egui/src/surface.rs`, `pa
 - **Auto Sync**: a turn gives every selected photo the same value as the active one, as a slider drag does (it takes over from Apply to Selected).
 - **Keys & modifiers**: commands, page/profile switches, hold modifiers (*fine* ¼×, *coarse* 4×), adjustment dial toggles (bound to value → focus on dial). Key LEDs distinguish `focus`, `held`, `on`; one-shot keys never light.
 - **Erase while held**: `cmd:brush.erase` with `{on}` (pressed=true, released=false; omitted toggles).
-- **Destructive key hold**: Delete, Delete Permanently, Clear History, Delete All Masks, Reset, delete version/preset require **0.7 s** hold (`Hold the key: …` in OSD; built-ins omit Delete).
+- **Destructive key hold**: Delete, Delete Permanently, Clear History, Delete All Masks, Reset, delete version/preset require **0.7 s** hold (`Hold the key: …` in OSD; built-ins omit Delete). Turning a dial never runs one of these, nor starts a held modifier or Erase: a turn has no release.
 - **Contexts (`followContext`)**: `dialog.<kind>`, `library`, `develop` / `develop.<section>`, `crop`, `remove`, `redeye`, `masking`, `masking.mask.brush`.
 - **On-screen readout (`panels::surface_osd`)**: reports surface turns and all app edits (`lcc_engine::change_report`). Configured via `osd.settings`, `osd.mode`, `osd.state` (Settings ▸ Notifications).
 

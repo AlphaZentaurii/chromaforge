@@ -524,9 +524,12 @@ impl Runtime {
             Input::Press { control, page } => self.press(&control, page, now_ms),
             Input::Release { control } => {
                 let mut out = Vec::new();
+                // a dial's own press binding is held as `dial.press`, but the surface lets go of `dial`
+                let own = format!("{control}.press");
+                let this = |c: &str| c == control || c == own;
                 // a destructive key let go too soon: say how to use it, run nothing
                 if let Some((c, b, start)) = self.armed.take() {
-                    if c == control {
+                    if this(&c) {
                         let text = format!("Hold the key: {}", b.describe());
                         self.show(Shown::Notice { text: text.clone() }, now_ms);
                         out.push(Effect::Changed { notice: Some(text) });
@@ -535,14 +538,14 @@ impl Runtime {
                     }
                 }
                 // a momentary command ends with its key
-                if let Some(i) = self.momentary.iter().position(|(c, _, _)| *c == control) {
+                if let Some(i) = self.momentary.iter().position(|(c, _, _)| this(c)) {
                     let (_, command, params) = self.momentary.remove(i);
                     out.push(Effect::Command { command, params: with_on(&params, false) });
                     self.revision += 1;
                     out.push(Effect::Changed { notice: None });
                 }
                 let before = self.held.len();
-                self.held.retain(|(c, _)| *c != control);
+                self.held.retain(|(c, _)| !this(c));
                 if self.held.len() != before {
                     self.revision += 1;
                     out.push(Effect::Changed { notice: None });
@@ -563,11 +566,8 @@ impl Runtime {
             (Binding::Value { target }, Some(t)) if t != 0 => self.turn_value(target, t, now_ms),
             (Binding::Value { target }, None) => self.reset(target, now_ms),
             (_, None) => self.perform(&action_control(b), b, now_ms),
-            // a turn has no release: nothing that lasts while its key is held starts from one
-            (Binding::Modifier { .. }, Some(_)) => Vec::new(),
-            (Binding::Command { command, .. }, Some(_)) if MOMENTARY.contains(&command.as_str()) => Vec::new(),
             // other actions act once per turn event, clockwise only
-            (_, Some(t)) if t > 0 => self.perform(&action_control(b), b, now_ms),
+            (_, Some(t)) if t > 0 => self.turn_once(&action_control(b), b, now_ms),
             _ => Vec::new(),
         }
     }
@@ -581,8 +581,24 @@ impl Runtime {
             Some(Binding::PageNext { group }) => self.page_step(group, ticks.signum(), now_ms),
             Some(Binding::PagePrevious { group }) => self.page_step(group, -ticks.signum(), now_ms),
             // other bindings act once per turn event, clockwise only
-            Some(b) if ticks > 0 => self.perform(control, &b, now_ms),
+            Some(b) if ticks > 0 => self.turn_once(control, &b, now_ms),
             _ => Vec::new(),
+        }
+    }
+
+    /// One turn of a control bound to something other than a value. A turn has no release, so
+    /// nothing that waits for one starts from it: no held modifier or command, and no destructive
+    /// command, which would otherwise run once [`HOLD_MS`] had passed.
+    fn turn_once(&mut self, control: &str, b: &Binding, now_ms: f64) -> Vec<Effect> {
+        match b {
+            Binding::Modifier { .. } => Vec::new(),
+            Binding::Command { command, .. } if MOMENTARY.contains(&command.as_str()) => Vec::new(),
+            Binding::Command { command, .. } if HOLD_TO_RUN.contains(&command.as_str()) => {
+                let text = format!("Hold the key: {}", b.describe());
+                self.show(Shown::Notice { text: text.clone() }, now_ms);
+                vec![Effect::Changed { notice: Some(text) }]
+            }
+            _ => self.perform(control, b, now_ms),
         }
     }
 
@@ -1097,6 +1113,65 @@ mod tests {
         assert!(r.shown(20.0).is_none(), "no readout for picking the value");
         r.input(turn("dial", 1), 30.0);
         assert!(matches!(r.shown(40.0), Some((Shown::Value { .. }, _))), "the turn shows it");
+    }
+
+    fn commands(e: &[Effect]) -> usize {
+        e.iter().filter(|e| matches!(e, Effect::Command { .. })).count()
+    }
+
+    #[test]
+    fn a_turn_never_runs_a_hold_to_run_command_or_starts_a_held_one() {
+        let mut s = settings();
+        let p = s.profiles.get_mut(0).unwrap();
+        p.base.insert("key.7".into(), Binding::command("photo.delete"));
+        p.base.insert("key.8".into(), Binding::command("brush.erase"));
+        p.base.insert("key.9".into(), Binding::Modifier { modifier: Modifier::Fine });
+        let mut r = Runtime::new(s);
+        // a hardware control: a turn has no release, so nothing may wait for one
+        for c in ["key.7", "key.8", "key.9"] {
+            let e = r.input(turn(c, 1), 0.0);
+            assert_eq!(commands(&e), 0, "{c}: {e:?}");
+        }
+        assert!(r.held().is_empty());
+        assert!(!r.momentary_on("key.8"));
+        assert_eq!(commands(&r.flush(HOLD_MS)), 0);
+        assert_eq!(commands(&r.flush(HOLD_MS * 3.0)), 0);
+        // and a plugin's action
+        let e = r.act(&Binding::command("photo.delete"), Some(1), 10_000.0);
+        assert!(e.iter().any(|e| matches!(e, Effect::Changed { notice: Some(n) } if n.starts_with("Hold the key"))), "{e:?}");
+        assert_eq!(commands(&r.flush(10_000.0 + HOLD_MS)), 0);
+        // the same key, held, still deletes
+        r.input(press("key.7"), 20_000.0);
+        assert_eq!(commands(&r.flush(20_000.0 + HOLD_MS - 1.0)), 0);
+        assert_eq!(commands(&r.flush(20_000.0 + HOLD_MS)), 1);
+    }
+
+    #[test]
+    fn letting_go_of_a_dial_ends_what_its_press_started() {
+        let mut s = settings();
+        let p = s.profiles.get_mut(0).unwrap();
+        p.base.insert("dial.press".into(), Binding::command("photo.delete"));
+        let mut r = Runtime::new(s);
+        // a quick click deletes nothing
+        r.input(press("dial"), 0.0);
+        r.input(release("dial"), 50.0);
+        assert_eq!(commands(&r.flush(HOLD_MS)), 0);
+        assert_eq!(commands(&r.flush(HOLD_MS * 3.0)), 0);
+        // held long enough, it runs once
+        r.input(press("dial"), 10_000.0);
+        assert_eq!(commands(&r.flush(10_000.0 + HOLD_MS)), 1);
+        r.input(release("dial"), 10_000.0 + HOLD_MS + 1.0);
+        assert_eq!(commands(&r.flush(20_000.0)), 0);
+        // a held modifier and a held command end with the click too
+        for bound in [Binding::Modifier { modifier: Modifier::Fine }, Binding::command("brush.erase")] {
+            let mut s = settings();
+            s.profiles.get_mut(0).unwrap().base.insert("dial.press".into(), bound);
+            let mut r = Runtime::new(s);
+            r.input(press("dial"), 0.0);
+            r.input(release("dial"), 50.0);
+            assert!(r.held().is_empty());
+            assert!(!r.momentary_on("dial.press"));
+        }
     }
 
     #[test]
