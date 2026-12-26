@@ -639,6 +639,76 @@ fn console_erase_works_while_held_and_delete_needs_a_hold() {
     assert_eq!(h.app.session.visible_cloned().len(), n - 1, "held: deleted");
 }
 
+/// A window with nothing to draw runs no frames, so the last frame's time is old when a surface's next message wakes it.
+/// What arrives is timed by the frame that handles it: a quick press of a destructive key still runs nothing, on each
+/// path a surface's input takes (the socket, the command, MIDI), and a dial turn starts a gesture that lasts.
+#[test]
+fn input_to_an_idle_window_is_timed_by_the_frame_that_takes_it() {
+    use lcc_surface::Binding;
+    let mut h = demo();
+    open_photo(&mut h);
+    bind_key(&mut h, "key.3", Binding::command("photo.delete"));
+    let s = h.app.surface.runtime.settings_mut();
+    let cur = s.profile.clone();
+    s.profiles.iter_mut().find(|p| p.name == cur).unwrap().base.insert("midi.note.1.46".into(), Binding::command("photo.delete"));
+    let (sink, _events) = sink();
+    let photos = |h: &mut Headless| h.app.session.visible_cloned().len();
+    let n = photos(&mut h);
+    let idle = |h: &mut Headless, seconds: f64| {
+        h.settle(T);
+        h.time += seconds;
+    };
+
+    // press and release come apart, as a plugin sends them
+    let mut ran = Vec::new();
+    for path in ["socket", "command", "midi"] {
+        idle(&mut h, 5.0);
+        for down in [true, false] {
+            let events = json!([{"control": "key.3", "press": down}]);
+            let r = match path {
+                "socket" => request_on(&mut h, 0, &sink, "surface.input", json!({"events": events})),
+                "command" => input(&mut h, events),
+                _ => {
+                    let bytes = if down { [0x90u8, 46, 127] } else { [0x80, 46, 0] };
+                    h.request("engine.execute", json!({"command": "surface.midiInput", "params": {"bytes": bytes}}), T)
+                }
+            };
+            assert_eq!(r["ok"], true, "{path}: {r}");
+        }
+        if photos(&mut h) != n {
+            ran.push(path);
+        }
+    }
+    assert!(ran.is_empty(), "a quick press on an idle window deleted a photo: {ran:?}");
+
+    // idle for less than the hold, then held for less than it: the two don't add up
+    idle(&mut h, 0.5);
+    assert_eq!(input(&mut h, json!([{"control": "key.3", "press": true}]))["ok"], true);
+    for _ in 0..24 {
+        h.step();
+    }
+    assert_eq!(input(&mut h, json!([{"control": "key.3", "press": false}]))["ok"], true);
+    assert_eq!(photos(&mut h), n, "0.4 s is short of the hold");
+
+    // held long enough, it still runs
+    idle(&mut h, 5.0);
+    assert_eq!(input(&mut h, json!([{"control": "key.3", "press": true}]))["ok"], true);
+    for _ in 0..60 {
+        h.step();
+    }
+    assert_eq!(input(&mut h, json!([{"control": "key.3", "press": false}]))["ok"], true);
+    assert_eq!(photos(&mut h), n - 1, "held: deleted");
+
+    // a turn's gesture is still open after the frame that took it, and its readout is up
+    finish_gesture(&mut h);
+    idle(&mut h, 5.0);
+    let r = request_on(&mut h, 0, &sink, "surface.input", json!({"events": [{"action": "v.light.exposure", "ticks": 2}]}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(h.app.surface.adjusting(), "the gesture ended on its first tick");
+    let osd = h.request("engine.execute", json!({"command": "surface.state"}), T)["result"]["osd"].clone();
+    assert!(!osd.is_null(), "the readout aged out before it was drawn");
+}
+
 #[test]
 fn a_loupedeck_plus_works_as_labelled_and_takes_a_loupedeck_profile() {
     let dir = lcc_testkit::TempDir::new("lc-surface-ld");

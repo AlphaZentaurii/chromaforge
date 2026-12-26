@@ -179,6 +179,13 @@ impl SurfaceHost {
         self.now
     }
 
+    /// The time of the frame being run, set before anything of it takes a surface's input ([`tick`] comes after the
+    /// control channel): a window with nothing to draw runs no frames, and input stamped with the last one's time would
+    /// count the idle wait as a key held or a dial at rest.
+    pub fn clock(&mut self, now: f64) {
+        self.now = now;
+    }
+
     pub fn changed(&mut self) {
         self.runtime.settings_changed();
         self.dirty_since.get_or_insert(self.now);
@@ -555,8 +562,7 @@ pub fn layout(app: &LccApp, device: &'static ls::DeviceDef) -> ls::layout::Devic
 }
 
 pub fn tick(app: &mut LccApp, ctx: &egui::Context) {
-    let now = ctx.input(|i| i.time);
-    app.surface.now = now;
+    let now = app.surface.now;
     app.surface.pixels_per_point = ctx.pixels_per_point();
     crate::surface_plugin::poll(app);
     if !app.surface.loaded {
