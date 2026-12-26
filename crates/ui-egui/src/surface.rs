@@ -1206,12 +1206,6 @@ pub fn loupedeck_profiles() -> Vec<(String, std::path::PathBuf)> {
     }
 }
 
-fn is_loupedeck(bytes: &[u8]) -> bool {
-    let json = if bytes.starts_with(b"PK") { ls::zip::read_member(bytes, "ProfileInfo.json").unwrap_or_default() } else { bytes.to_vec() };
-    let text = String::from_utf8_lossy(json.get(..json.len().min(8192)).unwrap_or_default());
-    text.contains("\"Loupedeck15\"") || text.contains("\"Loupedeck10\"")
-}
-
 fn import_loupedeck(app: &mut LccApp, s: &mut ls::SurfaceSettings, bytes: &[u8]) -> Result<Value, String> {
     let presets: Vec<(String, String)> = app.session.presets.iter().map(|p| (p.name.to_lowercase(), p.id.clone())).collect();
     let find = |name: &str| {
@@ -1232,7 +1226,7 @@ fn import(app: &mut LccApp, p: &Value) -> Result<Value, String> {
     let bytes = read_file(path)?;
     let lower = path.to_ascii_lowercase();
     let mut s = app.surface.settings().clone();
-    let result = if is_loupedeck(&bytes) {
+    let result = if ls::loupedeck::is_profile(&bytes) {
         import_loupedeck(app, &mut s, &bytes)?
     } else if lower.ends_with(".lp5") {
         let (mut profile, report) = ls::tactilebridge::import_lp5(&bytes)?;

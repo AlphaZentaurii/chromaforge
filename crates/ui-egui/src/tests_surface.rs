@@ -888,3 +888,27 @@ fn a_pairing_request_message_stays_until_answered() {
     assert_eq!(r["result"]["status"], "pending", "{r}");
     assert!(h.app.ui.toasts.iter().any(|t| t.key.as_deref() == Some("pairing:later")), "{:?}", h.app.ui.toasts);
 }
+
+fn import_file(h: &mut Headless, path: &std::path::Path) -> Value {
+    h.request("engine.execute", json!({"command": "surface.import", "params": {"path": path.to_string_lossy()}}), T)
+}
+
+/// A Loupedeck+ profile is one by what it holds: the device name may be left out, or come late in a large file.
+#[test]
+fn a_loupedeck_profile_is_recognised_without_an_early_device_name() {
+    let dir = lcc_testkit::TempDir::new("lc-surface-ld-sniff");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("ProfileInfo.json");
+    let mut rotate = vec![Value::Null; 127];
+    rotate[33] = json!("$Photo___Temperature");
+    let layout = json!({"layoutModes": [{"modeName": "loupe", "workspaces": [{"rotateActions": rotate}]}]}).to_string();
+    let padding = "x".repeat(9000);
+    for text in [format!(r#"{{"layout": {layout}}}"#), format!(r#"{{"note": "{padding}", "layout": {layout}, "deviceType": "Loupedeck15"}}"#)] {
+        std::fs::write(&path, text).unwrap();
+        let mut h = demo();
+        let r = import_file(&mut h, &path);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["result"]["device"], "loupedeck-plus", "{r}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
