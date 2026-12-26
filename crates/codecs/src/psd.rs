@@ -437,26 +437,28 @@ fn zeroed<T: Clone + Default>(len: usize, too_large: impl Fn() -> Error) -> Resu
     Ok(v)
 }
 
-/// PackBits: decode one row into `row` (pre-zeroed, so short run data leaves zero padding).
-/// A run that would write past the end of the row is an error; trailing bytes are ignored.
+/// PackBits: decode one row into `row`. The run data must fill the row: data that ends early or runs
+/// past the row is damage and refused, as the document reader (`lcc_psd::compression::packbits`)
+/// refuses it. Bytes left once the row is full are ignored.
 fn unpackbits(mut src: &[u8], row: &mut [u8]) -> Result<()> {
+    let short = || err("RLE row ends before its width");
+    let long = || err("RLE row overruns its width");
     let mut at = 0;
     while at < row.len() {
-        let Some((&h, rest)) = src.split_first() else { break };
+        let (&h, rest) = src.split_first().ok_or_else(short)?;
         src = rest;
         let h = h as i8;
         if h >= 0 {
             let n = h as usize + 1;
-            let lit = src.get(..n).unwrap_or(src);
-            let dst = row.get_mut(at..at + lit.len()).ok_or_else(|| err("RLE row overruns its width"))?;
-            dst.copy_from_slice(lit);
-            at += lit.len();
-            src = src.get(n..).unwrap_or(&[]);
+            let (lit, rest) = src.split_at_checked(n).ok_or_else(short)?;
+            row.get_mut(at..at + n).ok_or_else(long)?.copy_from_slice(lit);
+            at += n;
+            src = rest;
         } else if h != -128 {
             let n = (1 - h as isize) as usize;
-            let Some((&b, rest)) = src.split_first() else { break };
+            let (&b, rest) = src.split_first().ok_or_else(short)?;
             src = rest;
-            row.get_mut(at..at + n).ok_or_else(|| err("RLE row overruns its width"))?.fill(b);
+            row.get_mut(at..at + n).ok_or_else(long)?.fill(b);
             at += n;
         }
     }
@@ -517,14 +519,60 @@ mod tests {
         let mut out = [0u8; 6];
         unpackbits(&[0xFE, 0xAA, 0x02, 0x80, 0x00, 0x2A], &mut out).unwrap();
         assert_eq!(out, [0xAA, 0xAA, 0xAA, 0x80, 0x00, 0x2A]);
-        // Short run data is zero-padded.
+        // bytes after a full row are ignored
+        let mut out = [0u8; 2];
+        unpackbits(&[0x01, 7, 8, 0x05, 9], &mut out).unwrap();
+        assert_eq!(out, [7, 8]);
+    }
+
+    /// Run data that does not fill its row is damage: no zero padding.
+    #[test]
+    fn packbits_short_data_is_an_error() {
         let mut out = [0u8; 4];
-        unpackbits(&[0x01, 1], &mut out).unwrap();
-        assert_eq!(out, [1, 0, 0, 0]);
-        // Truncated literal run: copies what is there.
-        let mut out = [0u8; 4];
-        unpackbits(&[0x03, 7, 8], &mut out).unwrap();
-        assert_eq!(out, [7, 8, 0, 0]);
+        // nothing at all, a run one byte short of the row, a literal cut off, a repeat without its byte
+        for src in [&[][..], &[0x02, 1, 2, 3], &[0x03, 7, 8], &[0xFD], &[0x80]] {
+            let e = unpackbits(src, &mut out).unwrap_err();
+            assert!(matches!(e, Error::Malformed(_, ref m) if m.contains("ends before")), "{src:?}: {e:?}");
+        }
+        unpackbits(&[0x03, 1, 2, 3, 4], &mut out).unwrap();
+        assert_eq!(out, [1, 2, 3, 4]);
+    }
+
+    /// The two PackBits decoders in the tree accept the same rows, with the same bytes.
+    #[test]
+    fn packbits_agrees_with_the_document_reader() {
+        let alphabet = [0u8, 1, 2, 5, 0x7F, 0x80, 0x81, 0xFD, 0xFF];
+        let mut inputs = vec![Vec::new()];
+        let mut from = 0;
+        for _ in 0..4 {
+            let to = inputs.len();
+            for i in from..to {
+                for b in alphabet {
+                    let mut next: Vec<u8> = inputs[i].clone();
+                    next.push(b);
+                    inputs.push(next);
+                }
+            }
+            from = to;
+        }
+        for src in &inputs {
+            for width in 0..6 {
+                let mut row = vec![0u8; width];
+                let flat = unpackbits(src, &mut row).ok().map(|()| row);
+                assert_eq!(flat, lcc_psd::compression::packbits::decode(src, width).ok(), "{src:?} into {width}");
+            }
+        }
+    }
+
+    /// A damaged run-length file is refused, not imported with black runs.
+    #[test]
+    fn a_short_rle_row_refuses_the_file() {
+        // 4 × 1 gray 8-bit: the row's counted bytes are a literal of 2
+        let mut b = header(1, 4, 1, 8, 1, 1);
+        b.extend_from_slice(&3u16.to_be_bytes());
+        b.extend_from_slice(&[0x01, 9, 9]);
+        let e = decode(&b, &DecodeOptions::default()).unwrap_err();
+        assert!(matches!(e, Error::Malformed(_, ref m) if m.contains("ends before")), "{e:?}");
     }
 
     #[test]
