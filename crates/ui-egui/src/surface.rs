@@ -608,7 +608,8 @@ pub fn tick(app: &mut LccApp, ctx: &egui::Context) {
     let photo = app.session.active();
     if photo != app.surface.last_photo {
         app.surface.last_photo = photo;
-        let ends: Vec<Effect> = app.surface.runtime.interrupt().into_iter().filter(|e| !matches!(e, Effect::Adjust { .. })).collect();
+        // what was still on the way (a turn, a fader's position) was meant for the photo that was left: only end the turn
+        let ends: Vec<Effect> = app.surface.runtime.interrupt().into_iter().filter(|e| matches!(e, Effect::End { .. })).collect();
         run_effects(app, ends);
         app.surface.gesture = None;
     }

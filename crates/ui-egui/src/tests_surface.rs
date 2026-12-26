@@ -1099,3 +1099,20 @@ fn a_reset_follows_apply_to_selected() {
     run(&mut h, "edit.undo", json!({}));
     assert_eq!(exposures(&h, &ids), start);
 }
+
+/// A fader moved on one photo is not written to the photo shown next.
+#[test]
+fn a_fader_position_is_not_carried_to_another_photo() {
+    let mut h = demo();
+    let s = h.app.surface.runtime.settings_mut();
+    s.midi.pickup = false;
+    let cur = s.profile.clone();
+    s.profiles.iter_mut().find(|p| p.name == cur).unwrap().base.insert("midi.pb.1".into(), lcc_surface::Binding::value("light.exposure"));
+    open_photo(&mut h);
+    let next = h.app.session.visible_cloned()[1];
+    let before = h.app.session.develop_of(next).unwrap().light.exposure;
+    run(&mut h, "surface.midiInput", json!({"bytes": [0xE0, 0, 127]}));
+    run(&mut h, "library.select", json!({"ids": [next.0]}));
+    steps(&mut h, 3);
+    assert_eq!(h.app.session.develop_of(next).unwrap().light.exposure, before);
+}
