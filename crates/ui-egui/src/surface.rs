@@ -1254,6 +1254,11 @@ fn import_loupedeck(app: &mut LccApp, s: &mut ls::SurfaceSettings, bytes: &[u8])
         presets.iter().find(|(p, _)| *p == n).map(|(_, id)| id.clone())
     };
     let imported = ls::loupedeck::import(bytes, &find)?;
+    // its bindings replace the Loupedeck's: with none to put there, keep the ones there are
+    if imported.bindings.is_empty() {
+        app.surface.last_report = Some(imported.report);
+        return Err(crate::i18n::tr("Nothing in this Loupedeck profile can be brought over. Your bindings are unchanged.").to_string());
+    }
     for p in &mut s.profiles {
         p.base.retain(|c, _| !c.starts_with("ld."));
         p.base.extend(imported.bindings.clone());

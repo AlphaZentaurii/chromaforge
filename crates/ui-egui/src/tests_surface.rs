@@ -1209,3 +1209,26 @@ fn a_surface_reads_and_sets_the_white_balance_of_an_as_shot_raw() {
     let temp = h.app.session.develop_of(id).unwrap().wb.temp;
     assert!((temp - spec.value_at(position)).abs() < 1e-6, "put at {}, landed at {temp}", spec.value_at(position));
 }
+
+/// A Loupedeck profile with nothing that can be brought over leaves the bindings as they were.
+#[test]
+fn a_loupedeck_profile_with_nothing_to_bring_over_removes_no_bindings() {
+    let dir = lcc_testkit::TempDir::new("lc-surface-ld-empty");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("ProfileInfo.json");
+    let profile = |rotate: Option<&str>| {
+        let mut list = vec![Value::Null; 127];
+        list[33] = rotate.map_or(Value::Null, |a| json!(a));
+        list[76] = json!("$@Generic___@Macro___0123");
+        json!({"deviceType": "Loupedeck15", "layout": {"layoutModes": [{"modeName": "loupe", "workspaces": [{"rotateActions": list}]}]}}).to_string()
+    };
+    let mut h = demo();
+    std::fs::write(&path, profile(Some("$Photo___Temperature"))).unwrap();
+    assert_eq!(import_file(&mut h, &path)["ok"], true, "one mappable action is enough");
+    let kept = h.app.surface.settings().profiles.clone();
+    std::fs::write(&path, profile(None)).unwrap();
+    let r = import_file(&mut h, &path);
+    assert_eq!(r["ok"], false, "{r}");
+    assert_eq!(h.app.surface.settings().profiles, kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
