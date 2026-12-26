@@ -1116,3 +1116,17 @@ fn a_fader_position_is_not_carried_to_another_photo() {
     steps(&mut h, 3);
     assert_eq!(h.app.session.develop_of(next).unwrap().light.exposure, before);
 }
+
+/// A settings file that can't be read is left alone, also with the Logi plugin installed.
+#[test]
+fn an_unread_settings_file_is_not_overwritten_by_the_plugin_setup() {
+    let store = MemStore::default();
+    store.save("{ damaged").unwrap();
+    let logi = Arc::new(FakeLogi::default());
+    let services = Services { png: None, surface_store: Some(Box::new(store.clone())), surface_plugin: Some(logi), ..Default::default() };
+    let mut h = Headless::new(LccApp::new(lcc_engine::Session::with_demo(), services), [1000.0, 700.0], 1.0);
+    h.settle(T);
+    steps(&mut h, 60);
+    assert!(h.app.surface.load_error.is_some());
+    assert_eq!(store.load().unwrap().as_deref(), Some("{ damaged"));
+}

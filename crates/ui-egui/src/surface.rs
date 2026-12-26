@@ -693,7 +693,10 @@ fn load(app: &mut LccApp) {
         }
     }
 
-    crate::surface_plugin::auto_setup(app);
+    // setting the plugin up changes settings, which saves them: not over a file that couldn't be read
+    if app.surface.load_error.is_none() {
+        crate::surface_plugin::auto_setup(app);
+    }
 }
 
 pub fn save(app: &mut LccApp) {
