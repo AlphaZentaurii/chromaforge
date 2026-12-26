@@ -79,8 +79,9 @@ pub struct SurfaceHost {
     subscribers: Vec<Subscriber>,
     last_photo: Option<PhotoId>,
 
-    /// The [`lcc_engine::Interaction::serial`] of the step the current turn opened.
-    gesture: Option<u64>,
+    /// The [`lcc_engine::Interaction::serial`] of the step the current turn opened, and whether it was opened to move
+    /// every selected photo (Apply to Selected).
+    gesture: Option<(u64, bool)>,
 
     dirty_since: Option<f64>,
     loaded: bool,
@@ -297,13 +298,18 @@ fn label_of(target: &str) -> String {
 }
 
 fn ours(app: &LccApp) -> bool {
-    matches!((app.surface.gesture, &app.session.interaction), (Some(serial), Some(i)) if i.serial == serial)
+    matches!((app.surface.gesture, &app.session.interaction), (Some((serial, _)), Some(i)) if i.serial == serial)
 }
 
 /// Whether a mouse drag holds the engine's one interaction: a panel slider's, or a drag on the photo. Beginning another
 /// would end it and split its undo step, so what a surface moves is dropped until it is over.
 fn mouse_drag(app: &LccApp) -> bool {
     app.ui.dragging_control.is_some() || (app.gesture.is_some() && app.session.interaction.is_some() && !ours(app))
+}
+
+/// Whether Apply to Selected is on for a value of this kind.
+fn moves_selection(app: &LccApp, kind: TargetKind) -> bool {
+    kind == TargetKind::Develop && app.surface.settings().apply_to_selected
 }
 
 fn begin(app: &mut LccApp, target: &str) {
@@ -317,22 +323,18 @@ fn begin(app: &mut LccApp, target: &str) {
     // Apply to Selected moves each selected photo by the dial's step from its own value. Auto Sync
     // wins over it and needs no `ids`: the engine's live follow gives every selected photo the same
     // value as the one on screen, as a slider drag does
-    let ids: Vec<u64> = if spec.kind == TargetKind::Develop
-        && app.surface.settings().apply_to_selected
-        && !app.session.auto_sync
-        && app.session.selection.ids.len() > 1
-        && app.session.selection.ids.contains(&photo)
-    {
+    let together = moves_selection(app, spec.kind);
+    let ids: Vec<u64> = if together && !app.session.auto_sync && app.session.selection.ids.len() > 1 && app.session.selection.ids.contains(&photo) {
         app.session.selection.ids.iter().map(|x| x.0).collect()
     } else {
         Vec::new()
     };
     if app.run("develop.beginInteraction", json!({"label": label, "ids": ids})).is_ok() {
-        app.surface.gesture = app.session.interaction.as_ref().map(|i| i.serial);
+        app.surface.gesture = app.session.interaction.as_ref().map(|i| (i.serial, together));
     }
 }
 
-fn end(app: &mut LccApp, _apply_to_selected: bool) {
+fn end(app: &mut LccApp) {
     if ours(app) {
         let _ = app.run("develop.endInteraction", json!({}));
     }
@@ -348,7 +350,9 @@ fn adjust(app: &mut LccApp, target: &str, delta: f64) {
         if mouse_drag(app) {
             return;
         }
-        if !ours(app) {
+        // Apply to Selected switched in the middle of a turn: from here on it is a new step, opened the new way
+        let switched = app.surface.gesture.is_some_and(|(_, together)| together != moves_selection(app, spec.kind));
+        if !ours(app) || switched {
             begin(app, target);
         }
     }
@@ -419,7 +423,7 @@ pub fn run_effects(app: &mut LccApp, effects: Vec<Effect>) {
             Effect::Begin { target } => begin(app, &target),
             Effect::Adjust { target, delta } => adjust(app, &target, delta),
             Effect::Set { control, target, position } => set_position(app, &control, &target, position),
-            Effect::End { apply_to_selected, .. } => end(app, apply_to_selected),
+            Effect::End { .. } => end(app),
             Effect::Reset { target } => reset(app, &target),
             Effect::Changed { .. } => {}
             Effect::Save => {

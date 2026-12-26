@@ -1043,3 +1043,40 @@ fn a_surface_turn_during_a_mouse_drag_does_not_split_it() {
     turn(&mut h);
     assert_eq!(contrast(&h), before + 10.0);
 }
+
+/// Three photos of the demo library, the first one active, all selected, each with an exposure of its own.
+fn three_selected(h: &mut Headless) -> Vec<u64> {
+    open_photo(h);
+    let ids: Vec<u64> = h.app.session.visible_cloned().iter().take(3).map(|p| p.0).collect();
+    for (&id, exposure) in ids.iter().zip([1.0, 0.5, -0.5]) {
+        run(h, "develop.set", json!({"ids": [id], "values": {"light.exposure": exposure}}));
+    }
+    run(h, "library.select", json!({"ids": ids, "active": ids[0]}));
+    h.settle(T);
+    ids
+}
+
+fn exposures(h: &Headless, ids: &[u64]) -> Vec<f64> {
+    ids.iter().map(|&i| h.app.session.develop_of(lcc_catalog::PhotoId(i)).unwrap().light.exposure).collect()
+}
+
+/// Apply to Selected switched in the middle of a turn counts from the next movement.
+#[test]
+fn switching_apply_to_selected_mid_turn_takes_effect_at_once() {
+    let mut h = demo();
+    let ids = three_selected(&mut h);
+    let turn = |h: &mut Headless| {
+        run(h, "surface.input", json!({"events": [{"action": "v.light.exposure", "ticks": 6}]}));
+        steps(h, 3);
+        exposures(h, &ids)
+    };
+    let start = exposures(&h, &ids);
+    let off = turn(&mut h);
+    assert!(off[0] > start[0] && off[1..] == start[1..], "{off:?}");
+    run(&mut h, "surface.applyToSelected", json!({"on": true}));
+    let on = turn(&mut h);
+    assert!(on[0] > off[0] && on[1] > off[1] && on[2] > off[2], "turned on mid-turn: {off:?} → {on:?}");
+    run(&mut h, "surface.applyToSelected", json!({"on": false}));
+    let off_again = turn(&mut h);
+    assert!(off_again[0] > on[0] && off_again[1..] == on[1..], "turned off mid-turn: {on:?} → {off_again:?}");
+}

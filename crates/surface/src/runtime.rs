@@ -39,13 +39,13 @@ pub enum Input {
 pub enum Effect {
     /// Run a command by id (engine or UI command).
     Command { command: String, params: Value },
-    /// A dial gesture starts on `target`: open one undo step (develop and mask values).
+    /// A dial gesture starts on `target`: open one undo step (develop and mask values). Which photos it moves (Apply to
+    /// Selected) is for the host to read from the settings, then and while the gesture lasts.
     Begin { target: String },
     /// Move `target` by `delta` (in the target's units, already clamped to its range span).
     Adjust { target: String, delta: f64 },
-    /// The gesture on `target` ends: commit its undo step; with `apply_to_selected`, the change
-    /// goes to every selected photo in that same step.
-    End { target: String, apply_to_selected: bool },
+    /// The gesture on `target` ends: commit its undo step.
+    End { target: String },
     /// Put `target` at `position` (0…1 of its range, as [`crate::TargetSpec::value_at`] reads
     /// it): a fader or absolute knob (`control`) moved, inside the gesture `Begin` opened.
     Set { control: String, target: String, position: f64 },
@@ -755,7 +755,7 @@ impl Runtime {
             out.push(Effect::Adjust { target: g.target.clone(), delta: d });
         }
         self.accel.reset(&g.target);
-        out.push(Effect::End { target: g.target, apply_to_selected: self.settings.apply_to_selected });
+        out.push(Effect::End { target: g.target });
         out
     }
 
@@ -985,7 +985,7 @@ mod tests {
         // idle past the gesture time: one End
         assert!(r.flush(1000.0).is_empty());
         let end = r.flush(305.0 + 800.0);
-        assert_eq!(end, [Effect::End { target: "light.exposure".into(), apply_to_selected: false }]);
+        assert_eq!(end, [Effect::End { target: "light.exposure".into() }]);
         assert!(r.flush(5000.0).is_empty());
         assert!(r.turning().is_none());
     }
@@ -1119,7 +1119,7 @@ mod tests {
             e,
             [
                 Effect::Adjust { target: "light.exposure".into(), delta: 0.02 },
-                Effect::End { target: "light.exposure".into(), apply_to_selected: false },
+                Effect::End { target: "light.exposure".into() },
                 Effect::Begin { target: "wb.temp".into() },
             ]
         );
@@ -1185,7 +1185,7 @@ mod tests {
         assert!(r.settings().apply_to_selected && e.contains(&Effect::Save));
         r.input(turn("dial", 1), 10.0);
         let e = r.interrupt();
-        assert_eq!(e.last(), Some(&Effect::End { target: "light.exposure".into(), apply_to_selected: true }));
+        assert_eq!(e.last(), Some(&Effect::End { target: "light.exposure".into() }));
         assert_eq!(r.input(press("dial"), 20.0), [Effect::Reset { target: "light.exposure".into() }]);
         assert_eq!(r.input(press("pad.4"), 30.0), [Effect::Reset { target: "light.exposure".into() }]);
         assert!(r.input(press("key.9"), 0.0).is_empty(), "unbound");
