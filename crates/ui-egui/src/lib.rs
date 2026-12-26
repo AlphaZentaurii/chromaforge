@@ -3525,6 +3525,7 @@ impl LccApp {
             }
             self.perf.was_busy = busy;
             self.last_time = now;
+            self.surface.clock(now);
             self.lap(&mut lap, "logic.frameClock");
             self.drain_control(ctx);
             self.lap(&mut lap, "logic.control");

@@ -500,6 +500,8 @@
   "{n} warning{}: {first}": "Varoituksia: {n}, {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "{n} kuvan Pixel Shift -sarjoja ei vielä tueta",
   "{path} · {count} photos": "{path} · kuvia: {count}",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: peräisin sovelluksen {app} uudemmasta versiosta (asettelumuoto {format})",
+  "{path}: not a surface layout file ({why})": "{path}: ei ole ohjaimen asettelutiedosto ({why})",
   "{people} people selected ({faces} confirmed faces)": "{people} henkilöä valittu ({faces} vahvistettua kasvoa)",
   "{people} people selected ({faces} confirmed faces).": "{people} henkilöä valittu ({faces} vahvistettua kasvoa).",
   "{photos} photo(s) selected for print": "Tulostettavaksi valittuja kuvia: {photos}",

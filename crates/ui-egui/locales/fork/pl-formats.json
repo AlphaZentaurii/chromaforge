@@ -485,6 +485,8 @@
   "{n} warning{}: {first}": "Ostrzeżenia: {n}, {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "Serie Pixel Shift z {n} zdjęciami nie są jeszcze obsługiwane",
   "{path} · {count} photos": "{path} · zdjęcia: {count}",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: pochodzi z nowszej wersji {app} (format układu {format})",
+  "{path}: not a surface layout file ({why})": "{path}: to nie jest plik układu kontrolera ({why})",
   "{people} people selected ({faces} confirmed faces)": "Zaznaczono {people} osób ({faces} potwierdzonych twarzy)",
   "{people} people selected ({faces} confirmed faces).": "Zaznaczono {people} osób ({faces} potwierdzonych twarzy).",
   "{photos} photo(s) selected for print": "Zdjęcia wybrane do druku: {photos}",

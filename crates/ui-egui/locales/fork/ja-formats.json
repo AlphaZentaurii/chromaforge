@@ -477,6 +477,8 @@
   "{n} warning{}: {first}": "警告 {n} 件: {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "{n}枚のピクセルシフトシリーズにはまだ対応していません",
   "{path} · {count} photos": "{path} · {count} 枚",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: 新しいバージョンの {app} で作成されたファイルです（レイアウト形式 {format}）",
+  "{path}: not a surface layout file ({why})": "{path}: コントロールサーフェスのレイアウトファイルではありません（{why}）",
   "{people} people selected ({faces} confirmed faces)": "{people} 人を選択中 ({faces} 個の確定済みの顔)",
   "{people} people selected ({faces} confirmed faces).": "{people} 人を選択中 ({faces} 個の確定済みの顔)。",
   "{photos} photo(s) selected for print": "印刷用に {photos} 枚の写真を選択",

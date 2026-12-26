@@ -485,6 +485,8 @@
   "{n} warning{}: {first}": "{n} upozornění: {first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "Série Pixel Shift s {n} snímky zatím nejsou podporovány",
   "{path} · {count} photos": "{path} · {count} fotek",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}: z novější verze aplikace {app} (formát rozvržení {format})",
+  "{path}: not a surface layout file ({why})": "{path}: nejde o soubor rozvržení ovladače ({why})",
   "{people} people selected ({faces} confirmed faces)": "{people} osob vybráno ({faces} potvrzených obličejů)",
   "{people} people selected ({faces} confirmed faces).": "{people} osob vybráno ({faces} potvrzených obličejů).",
   "{photos} photo(s) selected for print": "K tisku vybráno fotek: {photos}",

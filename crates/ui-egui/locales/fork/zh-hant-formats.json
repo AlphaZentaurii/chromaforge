@@ -477,6 +477,8 @@
   "{n} warning{}: {first}": "{n} 則警告：{first}{:.0}",
   "{n}-shot pixel-shift series are not supported yet": "尚不支援 {n} 張的像素位移系列",
   "{path} · {count} photos": "{path} · {count} 張相片",
+  "{path}: from a newer version of {app} (layout format {format})": "{path}：來自較新版本的 {app}（版面配置格式 {format}）",
+  "{path}: not a surface layout file ({why})": "{path}：不是控制台版面配置檔（{why}）",
   "{people} people selected ({faces} confirmed faces)": "已選取 {people} 人（{faces} 張已確認人臉）",
   "{people} people selected ({faces} confirmed faces).": "已選取 {people} 人（{faces} 張已確認人臉）。",
   "{photos} photo(s) selected for print": "已選擇 {photos} 張相片用於列印",
