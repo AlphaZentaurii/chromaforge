@@ -219,8 +219,9 @@ pub fn value(app: &LccApp, target: &str) -> Option<f64> {
         TargetKind::Mask => {
             let field = ls::targets::mask_field(target)?;
 
-            let id = app.session.active_mask?;
-            let adjust = app.session.develop_of(app.session.active()?)?.masks.iter().find(|m| m.id == id)?.adjust;
+            app.session.active()?;
+            // as `mask.adjust` takes it: with no mask selected, what the next new mask starts with
+            let adjust = app.session.selected_mask_adjust().unwrap_or(app.session.mask_next);
             serde_json::to_value(adjust).ok()?.get(field)?.as_f64()
         }
         TargetKind::Ui => Some(match target {

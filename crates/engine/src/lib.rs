@@ -2605,6 +2605,13 @@ impl Session {
         ))
     }
 
+    /// The adjustments of the selected mask on the active photo. None with no mask selected, or a selection that names no
+    /// mask any more (after an undo): the masking sliders and `mask.adjust` then mean [`mask_next`](Self::mask_next).
+    pub fn selected_mask_adjust(&self) -> Option<lcc_develop::LocalAdjustments> {
+        let mask = self.active_mask?;
+        self.develop_of(self.active()?)?.masks.iter().find(|m| m.id == mask).map(|m| m.adjust)
+    }
+
     pub fn begin_interaction(&mut self, label: &str) -> Result<()> {
         self.begin_interaction_with(label, &[])
     }

@@ -966,3 +966,33 @@ fn a_layout_file_is_checked_and_migrated_on_import() {
     assert_eq!(old.base.get("roller"), Some(&Binding::value("light.exposure")), "{:?}", old.base);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn steps(h: &mut Headless, n: usize) {
+    for _ in 0..n {
+        h.step();
+    }
+}
+
+/// With no mask selected a mask dial sets what the next new mask starts with, as the panel's sliders do.
+#[test]
+fn a_mask_dial_with_no_mask_selected_sets_the_next_masks_values() {
+    let mut h = demo();
+    open_photo(&mut h);
+    assert_eq!(h.app.session.active_mask, None);
+    assert_eq!(crate::surface::value(&h.app, "mask.exposure"), Some(0.0));
+    run(&mut h, "surface.input", json!({"events": [{"action": "v.mask.exposure", "ticks": 6}]}));
+    steps(&mut h, 3);
+    let next = h.app.session.mask_next.exposure;
+    assert!(next > 0.0, "the dial did nothing");
+    assert_eq!(crate::surface::value(&h.app, "mask.exposure"), Some(next));
+
+    // with a mask selected, only that mask
+    finish_gesture(&mut h);
+    run(&mut h, "mask.add", json!({"kind": "linear"}));
+    let start = crate::surface::value(&h.app, "mask.exposure").unwrap();
+    let kept = h.app.session.mask_next.exposure;
+    run(&mut h, "surface.input", json!({"events": [{"action": "v.mask.exposure", "ticks": 6}]}));
+    steps(&mut h, 3);
+    assert!(crate::surface::value(&h.app, "mask.exposure").unwrap() > start);
+    assert_eq!(h.app.session.mask_next.exposure, kept);
+}
