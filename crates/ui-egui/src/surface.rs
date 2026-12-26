@@ -215,8 +215,15 @@ pub fn value(app: &LccApp, target: &str) -> Option<f64> {
     let spec = ls::targets::target_spec(target)?;
     match spec.kind {
         TargetKind::Develop => {
-            let d = app.session.develop_of(app.session.active()?)?;
-            lcc_develop::controls::get(&d, target)
+            let id = app.session.active()?;
+            let d = app.session.develop_of(id)?;
+            // white balance as the panel shows it, which is where `develop.adjust` moves it from: on As Shot the stored
+            // numbers aren't the photo's
+            match target {
+                "wb.temp" => Some(crate::panels::edit::displayed_wb(app, id, &d).0),
+                "wb.tint" => Some(crate::panels::edit::displayed_wb(app, id, &d).1),
+                _ => lcc_develop::controls::get(&d, target),
+            }
         }
         TargetKind::Mask => {
             let field = ls::targets::mask_field(target)?;

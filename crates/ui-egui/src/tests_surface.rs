@@ -1180,3 +1180,32 @@ fn a_pairing_message_stays_for_an_id_that_is_cleaned() {
         assert!(h.app.ui.toasts.iter().any(|t| t.text.contains("Test Plugin")), "{client:?}: {:?}", h.app.ui.toasts);
     }
 }
+
+/// On an As Shot raw a surface reads the white balance the panel shows, so a fader lands where it is put.
+#[test]
+fn a_surface_reads_and_sets_the_white_balance_of_an_as_shot_raw() {
+    use lcc_catalog::{MediaKind, Op, Photo, PhotoId, Source};
+    use lcc_surface::Effect;
+    let mut h = demo();
+    let s = h.app.surface.runtime.settings_mut();
+    s.midi.pickup = false;
+    let id = PhotoId(h.app.session.catalog.photos().map(|p| p.id.0).max().unwrap_or(0) + 1);
+    let mut photo = Photo::new(id, Source::File { path: "/nonexistent/IMG_1.ARW".into() }, "IMG_1.ARW", "ARW", 6000, 4000, "2026-10-01T00:00:00");
+    photo.kind = MediaKind::Raw;
+    photo.meta.camera = "SONY ILCE-7M3".into();
+    photo.as_shot_wb = Some((4300.0, 10.0));
+    h.app.session.commit("setup", Op::AddPhoto { photo: Box::new(photo) }).unwrap();
+    run(&mut h, "library.select", json!({"ids": [id.0]}));
+    let d = h.app.session.develop_of(id).unwrap();
+    assert_eq!(d.wb.mode, lcc_develop::WbMode::AsShot);
+    assert_eq!(crate::panels::edit::displayed_wb(&h.app, id, &d), (4300.0, 10.0), "the premise");
+    assert_eq!(crate::surface::value(&h.app, "wb.temp"), Some(4300.0));
+    assert_eq!(crate::surface::value(&h.app, "wb.tint"), Some(10.0));
+
+    let spec = lcc_surface::targets::target_spec("wb.temp").unwrap();
+    let position = spec.position(6000.0);
+    let set = Effect::Set { control: "midi.pb.1".into(), target: "wb.temp".into(), position };
+    crate::surface::run_effects(&mut h.app, vec![set]);
+    let temp = h.app.session.develop_of(id).unwrap().wb.temp;
+    assert!((temp - spec.value_at(position)).abs() < 1e-6, "put at {}, landed at {temp}", spec.value_at(position));
+}
