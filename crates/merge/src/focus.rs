@@ -365,7 +365,8 @@ pub fn stack_focus(n: usize, load: &Loader, opts: &FocusOptions, progress: &Prog
 /// differently blurred frames lean one way, and a stack chains a hundred such steps. `None` when
 /// too few pixels compare.
 fn log_ratio((a, clip_a): (&Plane, f32), (b, clip_b): (&Plane, f32), h: &Homography, small_w: usize) -> Option<f64> {
-    let ht = align::scale_homography(h, a.width as f64 / small_w.max(1) as f64);
+    // (`scale_homography` takes `h`'s pixels per target pixel: small-frame pixels per thumbnail pixel)
+    let ht = align::scale_homography(h, small_w.max(1) as f64 / a.width.max(1) as f64);
     // clipped highlights, with the margin a blur spreads them over
     let (near_a, near_b) = (local_max(a, 2), local_max(b, 2));
     let (sa, sb, n) = (0..a.height)
@@ -606,6 +607,35 @@ mod tests {
             *v += sigma * ((0..4).map(|_| unit()).sum::<f32>() - 2.0) * 1.7;
         }
         out
+    }
+
+    /// Brightness is measured through the alignment of the work images brought to thumbnail pixels: a pair magnified 3 %
+    /// and shifted over an uneven scene reads as the exposure it was taken with, whether the work image is the size of
+    /// its thumbnail or several times it.
+    #[test]
+    fn brightness_is_measured_through_the_alignment_at_thumbnail_size() {
+        const TW: usize = 320;
+        const TH: usize = 200;
+        // uneven in the scene's own coordinates (0..1 across the frame): a wrongly placed pixel reads another brightness
+        let scene = |u: f64, v: f64| (0.1 + 0.25 * u + 0.15 * v) as f32;
+        for ww in [TW, 2 * TW, 1200] {
+            let s = ww as f64 / TW as f64;
+            let (w, h) = (ww as f64, TH as f64 * s);
+            let m = 1.03;
+            let motion = Homography([m, 0.0, (1.0 - m) * w / 2.0 + 0.02 * w, 0.0, m, (1.0 - m) * h / 2.0 + 0.01 * h, 0.0, 0.0, 1.0]);
+            let back = motion.inverse().unwrap();
+            for gain in [1.0f32, std::f32::consts::SQRT_2] {
+                let thumb = |g: f32, to_scene: &Homography| {
+                    Plane::from_fn(TW, TH, |x, y| {
+                        let p = to_scene.apply(Point::new((x as f64 + 0.5) * s, (y as f64 + 0.5) * s));
+                        g * scene(p.x / w, p.y / h)
+                    })
+                };
+                let (a, b) = (thumb(1.0, &Homography::IDENTITY), thumb(gain, &back));
+                let off_ev = (log_ratio((&a, 1.0), (&b, 1.0), &motion, ww).unwrap() - f64::from(gain).ln()) / std::f64::consts::LN_2;
+                assert!(off_ev.abs() < 0.02, "work width {ww}, gain {gain}: {off_ev} EV off");
+            }
+        }
     }
 
     /// The reference frame's unread opcodes reach the result (only that frame's: it is the one whose lens corrections the
