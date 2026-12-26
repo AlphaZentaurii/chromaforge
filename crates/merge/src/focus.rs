@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::align::{self, Alignment, model_name};
 use crate::features::Features;
-use crate::frame::{Frame, FrameColor};
+use crate::frame::{Frame, FrameColor, consensus_of};
 use crate::pano::blend::{Buf, down_into, sub_up, up};
 use crate::refine;
 use crate::{MergeError, Progress, Result, check};
@@ -134,6 +134,8 @@ struct Small {
     clip: f32,
     /// Brings the frame's median luminance to 0.18 (for matching at full size, [`refine::luma`]).
     gain: f32,
+    /// [`Frame::wb_multipliers`].
+    wb: Option<[f32; 3]>,
 }
 
 fn no_pixels(i: usize) -> MergeError {
@@ -169,6 +171,7 @@ pub fn stack_focus(n: usize, load: &Loader, opts: &FocusOptions, progress: &Prog
             thumb,
             clip: f.clip,
             gain,
+            wb: f.wb_multipliers,
         })
     };
     // a few at a time: reading a raw takes the whole sensor's samples, binned or not
@@ -341,6 +344,12 @@ pub fn stack_focus(n: usize, load: &Loader, opts: &FocusOptions, progress: &Prog
             *p = std::array::from_fn(|c| fused.data.get(o + c).copied().unwrap_or(0.0).max(0.0).powi(2));
         }
     });
+    // the stack's white balance is the median of its frames', as an HDR merge's and a panorama's: a CR2's
+    // or NEF's colour tags have none, and a raw with a matrix of its own may have no neutral
+    let mut color = r.color;
+    if let Some(multipliers) = consensus_of(used.iter().filter_map(|&i| small.get(i).and_then(|s| s.wb))) {
+        color.set_as_shot_multipliers(multipliers);
+    }
     check(progress, 1.0, "Stacking")?;
     Ok(FocusResult {
         image,
@@ -348,7 +357,7 @@ pub fn stack_focus(n: usize, load: &Loader, opts: &FocusOptions, progress: &Prog
         alignments,
         skipped,
         ev,
-        color: r.color,
+        color,
         raw: r.raw,
         orientation: r.orientation,
         metadata: r.metadata,
@@ -636,6 +645,33 @@ mod tests {
                 assert!(off_ev.abs() < 0.02, "work width {ww}, gain {gain}: {off_ev} EV off");
             }
         }
+    }
+
+    /// The stack is white balanced as its aligned frames agree (the maker-note multipliers), also for a raw
+    /// whose colour tags have a matrix and no neutral; with no multipliers the reference's tags stay.
+    #[test]
+    fn the_stack_takes_the_frames_white_balance() {
+        let t = texture(64, 48);
+        let tags = lcc_raw::ColorData { as_shot_white_xy: None, as_shot_neutral: None, ..Default::default() };
+        let stack = |wb: [Option<[f32; 3]>; 3], reference_tags: &lcc_raw::ColorData| {
+            let load = |i: usize, _: Load| {
+                let mut f = Frame::from_linear_rec2020(t.clone(), None);
+                f.color = FrameColor::Camera(Box::new(reference_tags.clone()));
+                f.wb_multipliers = wb[i];
+                Ok(f)
+            };
+            let r = stack_focus(3, &load, &FocusOptions { align: false }, &crate::no_progress).unwrap();
+            let FrameColor::Camera(c) = r.color else { panic!("camera colour") };
+            c.as_shot_neutral
+        };
+        let (a, b, c) = (Some([2.0, 1.0, 1.5]), Some([2.0, 1.0, 1.6]), Some([3.0, 1.0, 4.0]));
+        // the median of the three, not any one frame's
+        assert_eq!(stack([a, b, c], &tags), Some([0.5, 1.0, 1.0 / f64::from(1.6f32)]));
+        // one voter is enough; unusable multipliers don't vote
+        assert_eq!(stack([None, Some([f32::NAN, 1.0, 1.0]), a], &tags), Some([0.5, 1.0, 1.0 / 1.5]));
+        assert_eq!(stack([None; 3], &tags), None);
+        let own = lcc_raw::ColorData { as_shot_neutral: Some([0.6, 1.0, 0.7]), ..tags.clone() };
+        assert_eq!(stack([None; 3], &own), Some([0.6, 1.0, 0.7]));
     }
 
     /// The reference frame's unread opcodes reach the result (only that frame's: it is the one whose lens corrections the
