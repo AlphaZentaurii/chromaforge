@@ -683,6 +683,23 @@ mod tests {
         assert_eq!(stack([None; 3], &own), Some([0.6, 1.0, 0.7]));
     }
 
+    /// A brightness step below [`STEADY`] is measuring noise and taken as none; one above it is kept.
+    #[test]
+    fn brightness_steps_under_the_steady_threshold_are_taken_as_none() {
+        let t = texture(320, 200);
+        for (step, kept) in [(0.04f32, false), (0.049, false), (0.051, true), (0.06, true)] {
+            for step_ev in [step, -step] {
+                let frames = [t.clone(), t.map(|p| p.map(|v| v * step_ev.exp2()))];
+                let load = |i: usize, _: Load| Ok(Frame::from_linear_rec2020(frames[i].clone(), None));
+                let r = stack_focus(2, &load, &FocusOptions { align: false }, &crate::no_progress).unwrap();
+                // (frame 0 is the reference: the two see the same)
+                assert_eq!(r.reference, 0);
+                let want = if kept { f64::from(step_ev) } else { 0.0 };
+                assert!((r.ev[1] - want).abs() < 5e-4, "{step_ev} EV read as {}", r.ev[1]);
+            }
+        }
+    }
+
     /// The reference frame's unread opcodes reach the result (only that frame's: it is the one whose lens corrections the
     /// stack's DNG carries), for the DNG written from it to refuse.
     #[test]
