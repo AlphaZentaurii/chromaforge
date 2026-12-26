@@ -3,7 +3,7 @@
 //! [`lcc_psd::file::merged_alpha_in_section`] finds it)
 //! and flat-file writer ([`encode`], 8/16-bit gray/RGB).
 
-use crate::convert::{Buf, Meta, Model, Raw, check_size, finish};
+use crate::convert::{Buf, Meta, Model, Raw, VISIBLE_ALPHA, check_size, finish};
 use crate::encode::{EncodeImage, EncodeMeta, Samples};
 use crate::{DecodeOptions, Decoded, Error, Format, Result};
 
@@ -198,8 +198,32 @@ pub(crate) fn decode(bytes: &[u8], opts: &DecodeOptions) -> Result<Decoded> {
             }
         }
     };
+    // A transparent RGB merged image is stored matted against white (gray and CMYK are read as
+    // stored, as `lcc_psd`'s composite reader does): the matte comes off, or flattening the result
+    // onto white would whiten it a second time.
+    let mut buf = buf;
+    if alpha && mode == 3 {
+        unmatte(&mut buf);
+    }
     let raw = Raw { width, height, model, alpha, premultiplied: false, buf, bit_depth: depth as u8 };
     finish(F, raw, Meta { icc, exif, xmp, ..Default::default() }, (width as u32, height as u32), opts)
+}
+
+/// Take the white matte off interleaved RGBA samples, leaving straight colour.
+fn unmatte(buf: &mut Buf) {
+    fn each<T: Copy + PartialEq>(v: &mut [T], opaque: T, f: impl Fn(T, T) -> T) {
+        for [r, g, b, a] in v.as_chunks_mut::<4>().0 {
+            if *a != opaque {
+                (*r, *g, *b) = (f(*r, *a), f(*g, *a), f(*b, *a));
+            }
+        }
+    }
+    match buf {
+        Buf::U8(v) => each(v, u8::MAX, lcc_psd::pixels::unmatte_u8),
+        Buf::U16(v) => each(v, u16::MAX, lcc_psd::pixels::unmatte_u16),
+        // (next to no alpha, a float sample is left as stored rather than divided into a huge number)
+        Buf::F32(v) => each(v, 1.0, |c, a| if a >= VISIBLE_ALPHA { lcc_psd::pixels::unmatte_f32(c, a) } else { c }),
+    }
 }
 
 /// The largest side a PSD (version 1) may have; larger documents need PSB.
