@@ -1130,3 +1130,39 @@ fn an_unread_settings_file_is_not_overwritten_by_the_plugin_setup() {
     assert!(h.app.surface.load_error.is_some());
     assert_eq!(store.load().unwrap().as_deref(), Some("{ damaged"));
 }
+
+/// Each action a plugin puts on a key is held and let go on its own.
+#[test]
+fn releasing_one_plugin_action_leaves_the_others_held() {
+    use lcc_surface::binding::Modifier;
+    let mut h = demo();
+    open_photo(&mut h);
+    let key = |h: &mut Headless, action: &str, down: bool| {
+        run(h, "surface.input", json!({"events": [{"action": action, "press": down}]}));
+    };
+    let tap = |h: &mut Headless, action: &str| {
+        key(h, action, true);
+        key(h, action, false);
+    };
+
+    key(&mut h, "s.fine", true);
+    tap(&mut h, "s.coarse");
+    assert_eq!(h.app.surface.runtime.held(), [Modifier::Fine]);
+    key(&mut h, "s.fine", false);
+    assert!(h.app.surface.runtime.held().is_empty());
+
+    key(&mut h, "c.brush.erase", true);
+    tap(&mut h, "v.light.contrast");
+    h.settle(T);
+    assert!(h.app.ui.brush_erase, "another key's release ended the erasing");
+    key(&mut h, "c.brush.erase", false);
+    h.settle(T);
+    assert!(!h.app.ui.brush_erase);
+
+    let n = h.app.session.visible_cloned().len();
+    key(&mut h, "c.photo.delete", true);
+    tap(&mut h, "v.light.contrast");
+    steps(&mut h, 60);
+    assert_eq!(h.app.session.visible_cloned().len(), n - 1, "another key's release cancelled the held delete");
+    key(&mut h, "c.photo.delete", false);
+}

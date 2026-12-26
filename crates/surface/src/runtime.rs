@@ -112,6 +112,12 @@ enum Learn {
     Got(String),
 }
 
+/// The control an action of a surface's own list ([`Runtime::act`]) is held by, and released as: one for each action,
+/// so letting one go ends only what it started.
+pub fn action_control(b: &Binding) -> String {
+    format!("action.{}", crate::catalog::key_of(b))
+}
+
 /// Commands a key runs only while it is held (pressed: `{on: true}`, released: `{on: false}`):
 /// the brush's Erase works like holding Alt.
 pub const MOMENTARY: &[&str] = &["brush.erase"];
@@ -556,9 +562,12 @@ impl Runtime {
         match (b, ticks) {
             (Binding::Value { target }, Some(t)) if t != 0 => self.turn_value(target, t, now_ms),
             (Binding::Value { target }, None) => self.reset(target, now_ms),
-            (_, None) => self.perform("action", b, now_ms),
+            (_, None) => self.perform(&action_control(b), b, now_ms),
+            // a turn has no release: nothing that lasts while its key is held starts from one
+            (Binding::Modifier { .. }, Some(_)) => Vec::new(),
+            (Binding::Command { command, .. }, Some(_)) if MOMENTARY.contains(&command.as_str()) => Vec::new(),
             // other actions act once per turn event, clockwise only
-            (_, Some(t)) if t > 0 => self.perform("action", b, now_ms),
+            (_, Some(t)) if t > 0 => self.perform(&action_control(b), b, now_ms),
             _ => Vec::new(),
         }
     }
@@ -1104,7 +1113,13 @@ mod tests {
         // a held modifier from an action lets go with the action's release
         r.act(&Binding::Modifier { modifier: Modifier::Fine }, None, 60.0);
         assert_eq!(r.held(), [Modifier::Fine]);
-        r.input(release("action"), 70.0);
+        r.input(release(&action_control(&Binding::Modifier { modifier: Modifier::Coarse })), 65.0);
+        assert_eq!(r.held(), [Modifier::Fine], "another action's release");
+        r.input(release(&action_control(&Binding::Modifier { modifier: Modifier::Fine })), 70.0);
+        assert!(r.held().is_empty());
+        // a turn can't hold anything: nothing would let it go
+        assert!(r.act(&Binding::Modifier { modifier: Modifier::Fine }, Some(1), 75.0).is_empty());
+        assert!(r.act(&Binding::command("brush.erase"), Some(1), 76.0).is_empty());
         assert!(r.held().is_empty());
         r.settings_mut().enabled = false;
         assert!(r.act(&b, Some(1), 80.0).is_empty());

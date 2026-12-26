@@ -826,7 +826,11 @@ fn parse_events(p: &Value) -> Result<Vec<Ev>, String> {
                 let t = t.as_f64().filter(|t| t.is_finite()).ok_or("surface.input: `ticks` must be a number")?;
                 out.push(Ev::Act(entry.binding, Some(t.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32)));
             } else if let Some(down) = e.get("press").and_then(Value::as_bool) {
-                out.push(if down { Ev::Act(entry.binding, None) } else { Ev::Input(ls::Input::Release { control: "action".into() }) });
+                out.push(if down {
+                    Ev::Act(entry.binding, None)
+                } else {
+                    Ev::Input(ls::Input::Release { control: ls::runtime::action_control(&entry.binding) })
+                });
             } else {
                 return Err("surface.input: an event needs `ticks` or `press`".into());
             }
