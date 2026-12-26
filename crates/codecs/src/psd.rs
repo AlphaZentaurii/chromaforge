@@ -465,11 +465,12 @@ fn unpackbits(mut src: &[u8], row: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
-/// ICC, EXIF and XMP, and whether a resource names the extra channels.
+/// ICC, EXIF and XMP (the first of each, as `lcc_psd::PsdFile::resource` answers), and whether a
+/// resource names the extra channels. Blocks of every signature the document reader takes are walked.
 fn resources(mut b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>, bool) {
     let (mut icc, mut exif, mut xmp) = (None, None, None);
     let mut named = false;
-    while b.len() >= 12 && &b[0..4] == b"8BIM" {
+    while b.len() >= 12 && b.first_chunk::<4>().is_some_and(|s| lcc_psd::resources::SIGNATURES.contains(s)) {
         let id = u16::from_be_bytes([b[4], b[5]]);
         let name_len = b[6] as usize;
         let name_total = (1 + name_len + 1) & !1;
@@ -481,9 +482,9 @@ fn resources(mut b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>,
         let start = p + 4;
         let Some(data) = start.checked_add(size).and_then(|end| b.get(start..end)) else { break };
         match id {
-            1039 => icc = Some(data.to_vec()),
-            1058 => exif = Some(if data.starts_with(b"Exif\0\0") { data[6..].to_vec() } else { data.to_vec() }),
-            1060 => xmp = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string()),
+            1039 if icc.is_none() => icc = Some(data.to_vec()),
+            1058 if exif.is_none() => exif = Some(data.strip_prefix(b"Exif\0\0").unwrap_or(data).to_vec()),
+            1060 if xmp.is_none() => xmp = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string()),
             _ => named |= lcc_psd::resources::ids::ALPHA_CHANNEL_NAMES.contains(&id) && !data.is_empty(),
         }
         let next = start + ((size + 1) & !1);
