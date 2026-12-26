@@ -79,7 +79,8 @@ pub struct SurfaceHost {
     subscribers: Vec<Subscriber>,
     last_photo: Option<PhotoId>,
 
-    gesture: Option<(PhotoId, String)>,
+    /// The [`lcc_engine::Interaction::serial`] of the step the current turn opened.
+    gesture: Option<u64>,
 
     dirty_since: Option<f64>,
     loaded: bool,
@@ -296,10 +297,7 @@ fn label_of(target: &str) -> String {
 }
 
 fn ours(app: &LccApp) -> bool {
-    match (&app.surface.gesture, &app.session.interaction) {
-        (Some((photo, label)), Some(i)) => i.photo == *photo && i.label == *label,
-        _ => false,
-    }
+    matches!((app.surface.gesture, &app.session.interaction), (Some(serial), Some(i)) if i.serial == serial)
 }
 
 fn begin(app: &mut LccApp, target: &str) {
@@ -324,7 +322,7 @@ fn begin(app: &mut LccApp, target: &str) {
         Vec::new()
     };
     if app.run("develop.beginInteraction", json!({"label": label, "ids": ids})).is_ok() {
-        app.surface.gesture = Some((photo, label));
+        app.surface.gesture = app.session.interaction.as_ref().map(|i| i.serial);
     }
 }
 

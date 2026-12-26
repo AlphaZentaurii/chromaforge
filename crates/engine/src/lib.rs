@@ -396,6 +396,9 @@ impl FolderMove {
 /// An in-progress slider drag / brush stroke: one undo step when it ends.
 #[derive(Clone, Debug)]
 pub struct Interaction {
+    /// Which interaction this is: each one begun gets its own number, so whoever began it can tell it from another
+    /// of the same name on the same photo.
+    pub serial: u64,
     pub label: String,
     pub photo: PhotoId,
     pub original: Arc<DevelopSettings>,
@@ -451,6 +454,7 @@ fn albums_depend_on_clock(catalog: &Catalog, albums: Vec<lcc_catalog::AlbumId>) 
 
 /// Source of [`Session::visible_shared`] generations (process-wide, so two sessions never share one).
 static VISIBLE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static INTERACTION_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static LIBRARY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub struct Session {
@@ -2642,7 +2646,8 @@ impl Session {
         } else {
             Vec::new()
         };
-        self.interaction = Some(Interaction { label: label.into(), photo: id, original, crop_edited: false, others, along });
+        let serial = INTERACTION_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.interaction = Some(Interaction { serial, label: label.into(), photo: id, original, crop_edited: false, others, along });
         Ok(())
     }
 

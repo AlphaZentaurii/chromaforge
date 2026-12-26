@@ -996,3 +996,17 @@ fn a_mask_dial_with_no_mask_selected_sets_the_next_masks_values() {
     assert!(crate::surface::value(&h.app, "mask.exposure").unwrap() > start);
     assert_eq!(h.app.session.mask_next.exposure, kept);
 }
+
+/// A surface's turn ends only its own undo step, not one somebody else opened under the same name.
+#[test]
+fn a_surface_gesture_does_not_end_another_interaction_of_the_same_name() {
+    let mut h = demo();
+    open_photo(&mut h);
+    run(&mut h, "surface.input", json!({"events": [{"action": "v.light.exposure", "ticks": 3}]}));
+    steps(&mut h, 3);
+    assert!(h.app.session.interaction.is_some() && h.app.surface.adjusting());
+    run(&mut h, "develop.beginInteraction", json!({"label": "Exposure"}));
+    finish_gesture(&mut h);
+    assert!(!h.app.surface.adjusting(), "the surface's own gesture is over");
+    assert!(h.app.session.interaction.is_some(), "the surface ended an interaction it did not open");
+}
