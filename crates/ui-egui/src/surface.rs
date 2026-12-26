@@ -917,7 +917,8 @@ fn pair(app: &mut LccApp, req: &ControlRequest) -> Outcome {
     match app.surface.pairing.ask(client, name, now) {
         Ok(r) => {
             let text = crate::i18n::tr_format!("{name} asks to control {app}: see Settings, Controls", name = r.name.clone());
-            app.ui.show_toast(crate::Toast::sticky(pairing_key(client), text));
+            // keyed by the id as it is kept (cleaned), which is what `clear_answered_pairings` compares with
+            app.ui.show_toast(crate::Toast::sticky(pairing_key(&r.client), text));
             ok(json!({"status": "pending", "request": r.request, "code": r.code}))
         }
         Err(e) => err(e),

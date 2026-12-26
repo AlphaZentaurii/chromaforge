@@ -1166,3 +1166,17 @@ fn releasing_one_plugin_action_leaves_the_others_held() {
     assert_eq!(h.app.session.visible_cloned().len(), n - 1, "another key's release cancelled the held delete");
     key(&mut h, "c.photo.delete", false);
 }
+
+/// The pairing message stays up for an id that is cleaned before it is kept: control characters, or over the limit.
+#[test]
+fn a_pairing_message_stays_for_an_id_that_is_cleaned() {
+    let long = "c".repeat(lcc_surface::protocol::MAX_NAME + 1);
+    for client in ["te\u{7}st", long.as_str()] {
+        let mut h = demo();
+        let (s, _events) = sink();
+        let r = request_on(&mut h, 7, &s, "surface.pair", json!({"client": client, "name": "Test Plugin"}));
+        assert_eq!(r["result"]["status"], "pending", "{r}");
+        steps(&mut h, 3);
+        assert!(h.app.ui.toasts.iter().any(|t| t.text.contains("Test Plugin")), "{client:?}: {:?}", h.app.ui.toasts);
+    }
+}
