@@ -66,8 +66,10 @@ const REFINE_RADIUS: usize = 8;
 pub const BRIDGE: usize = 3;
 /// Long edge of the luminance thumbnails brightness is measured on.
 const THUMB_EDGE: usize = 320;
-/// How many small versions are read at once (≈ 0.4 GB each for a 60 MP raw).
-const PARALLEL_LOADS: usize = 8;
+/// How many small versions are read at once (≈ 0.4 GB each for a 60 MP raw). A file that cannot be binned
+/// (a linear or JPEG XL DNG, a TIFF) is decoded whole for its small version, so this is no more than the
+/// decoders the engine's memory estimate counts for a focus stack.
+pub const PARALLEL_LOADS: usize = 4;
 /// Brightness steps between linked frames smaller than this (EV) are taken as none.
 const STEADY: f64 = 0.05;
 
