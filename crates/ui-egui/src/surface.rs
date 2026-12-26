@@ -300,9 +300,15 @@ fn ours(app: &LccApp) -> bool {
     matches!((app.surface.gesture, &app.session.interaction), (Some(serial), Some(i)) if i.serial == serial)
 }
 
+/// Whether a mouse drag holds the engine's one interaction: a panel slider's, or a drag on the photo. Beginning another
+/// would end it and split its undo step, so what a surface moves is dropped until it is over.
+fn mouse_drag(app: &LccApp) -> bool {
+    app.ui.dragging_control.is_some() || (app.gesture.is_some() && app.session.interaction.is_some() && !ours(app))
+}
+
 fn begin(app: &mut LccApp, target: &str) {
     let Some(spec) = ls::targets::target_spec(target) else { return };
-    if spec.kind == TargetKind::Ui {
+    if spec.kind == TargetKind::Ui || mouse_drag(app) {
         return;
     }
     let Some(photo) = app.session.active() else { return };
@@ -338,8 +344,13 @@ fn adjust(app: &mut LccApp, target: &str, delta: f64) {
     if !delta.is_finite() {
         return;
     }
-    if spec.kind != TargetKind::Ui && !ours(app) {
-        begin(app, target);
+    if spec.kind != TargetKind::Ui {
+        if mouse_drag(app) {
+            return;
+        }
+        if !ours(app) {
+            begin(app, target);
+        }
     }
     match spec.kind {
         TargetKind::Develop => {
@@ -380,6 +391,9 @@ fn set_position(app: &mut LccApp, control: &str, target: &str, position: f64) {
 
 fn reset(app: &mut LccApp, target: &str) {
     let Some(spec) = ls::targets::target_spec(target) else { return };
+    if spec.kind != TargetKind::Ui && mouse_drag(app) {
+        return;
+    }
     match spec.kind {
         TargetKind::Develop => {
             let _ = app.run("develop.resetControl", json!({"control": target}));

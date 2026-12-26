@@ -1010,3 +1010,36 @@ fn a_surface_gesture_does_not_end_another_interaction_of_the_same_name() {
     assert!(!h.app.surface.adjusting(), "the surface's own gesture is over");
     assert!(h.app.session.interaction.is_some(), "the surface ended an interaction it did not open");
 }
+
+/// While a mouse drag holds its undo step, a surface's dials and faders leave it alone.
+#[test]
+fn a_surface_turn_during_a_mouse_drag_does_not_split_it() {
+    use lcc_surface::Effect;
+    let mut h = demo();
+    open_photo(&mut h);
+    let contrast = |h: &Headless| h.app.session.develop_of(h.app.session.active().unwrap()).unwrap().light.contrast;
+    let label = |h: &Headless| h.app.session.interaction.as_ref().map(|i| i.label.clone());
+    let turn = |h: &mut Headless| {
+        let target = "light.contrast".to_string();
+        crate::surface::run_effects(&mut h.app, vec![Effect::Begin { target: target.clone() }, Effect::Adjust { target, delta: 10.0 }]);
+    };
+    let before = contrast(&h);
+    // a panel slider drag, then a drag on the photo
+    for canvas in [false, true] {
+        run(&mut h, "develop.beginInteraction", json!({"label": "Exposure"}));
+        if canvas {
+            h.app.gesture = Some(crate::panels::detail::Gesture::StraightenLine { a: egui::pos2(0.0, 0.0) });
+        } else {
+            h.app.ui.dragging_control = Some("light.exposure".into());
+        }
+        turn(&mut h);
+        assert_eq!(label(&h).as_deref(), Some("Exposure"), "canvas {canvas}: the drag's step was ended");
+        assert_eq!(contrast(&h), before, "canvas {canvas}");
+        h.app.ui.dragging_control = None;
+        h.app.gesture = None;
+        run(&mut h, "develop.endInteraction", json!({}));
+    }
+    // once the drag is over the dial works again
+    turn(&mut h);
+    assert_eq!(contrast(&h), before + 10.0);
+}
