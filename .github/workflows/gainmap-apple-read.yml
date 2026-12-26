@@ -1,0 +1,122 @@
+# Test branch only, never merged: what do Apple's frameworks read from our HDR gain map JPEGs?
+name: gainmap-apple-read
+
+on:
+  push:
+    branches: [test/gainmap-apple-read]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS 15's default Xcode (16.4) may be too old for the reader, so it uses 26.3
+          - os: macos-15
+            xcode: /Applications/Xcode_26.3.app
+          - os: macos-26
+            xcode: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/gainmap-apple
+
+      - name: Read the files
+        env:
+          XCODE: ${{ matrix.xcode }}
+          OS_TAG: ${{ matrix.os }}
+        run: |
+          set -o pipefail
+          src="$PWD/ci/gainmap-apple"
+          out="$RUNNER_TEMP/gainmap"
+          mkdir -p "$out"
+          report="$out/report-$OS_TAG.txt"
+          {
+            sw_vers
+            if [ -n "$XCODE" ] && [ -d "$XCODE" ]; then
+              export DEVELOPER_DIR="$XCODE/Contents/Developer"
+            elif [ -n "$XCODE" ]; then
+              echo "NOTE: $XCODE is not on this runner, using the default Xcode"
+            fi
+            xcodebuild -version
+
+            # a failure on macOS is reported and fails the job at the end; the simulators still run
+            failed=""
+            fail() { echo "===== macOS: FAILED: $1 (exit code $2)"; failed="$failed $1;"; }
+            xcrun --sdk macosx swiftc -O -target arm64-apple-macos15.0 "$src/reader.swift" -o "$out/reader-mac" ||
+              fail "compiling the reader" $?
+            echo "===== macOS: Apple writes the control file"
+            "$out/reader-mac" control "$src/expected.json" "$out" ||
+              fail "writing the control file" $?
+            files=()
+            [ -f "$out/control-apple-rgb.jpg" ] && files+=("$out/control-apple-rgb.jpg")
+            files+=("$src"/files/*.jpg)
+            echo "===== macOS: reading"
+            "$out/reader-mac" read "$src/expected.json" "${files[@]}" ||
+              fail "reading the files" $?
+
+            echo "===== iOS simulators"
+            xcrun simctl list runtimes
+            xcrun --sdk iphonesimulator swiftc -O -target arm64-apple-ios18.0-simulator \
+              -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" "$src/reader.swift" -o "$out/reader-ios"
+            for major in 18 26; do
+              # the oldest runtime of that major version
+              runtime=$(xcrun simctl list runtimes available |
+                awk -v m="$major." '$1 == "iOS" && index($2, m) == 1 { print $NF }' | sort -V | head -n 1)
+              if [ -z "$runtime" ]; then
+                echo "===== SIMULATOR iOS $major: none on this runner"
+                continue
+              fi
+              echo "===== SIMULATOR iOS $major: $runtime"
+              if udid=$(xcrun simctl create "gainmap-$major" "iPhone 16" "$runtime") &&
+                xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null; then
+                xcrun simctl spawn "$udid" "$out/reader-ios" read "$src/expected.json" "${files[@]}" ||
+                  echo "===== SIMULATOR iOS $major: the reader stopped with an error"
+                echo "===== SIMULATOR iOS $major: the control written inside the simulator (may not be supported)"
+                mkdir -p "$out/ios$major"
+                xcrun simctl spawn "$udid" "$out/reader-ios" control "$src/expected.json" "$out/ios$major" ||
+                  echo "===== SIMULATOR iOS $major: writing stopped with an error"
+                if [ -f "$out/ios$major/control-apple-rgb.jpg" ]; then
+                  cp "$out/ios$major/control-apple-rgb.jpg" "$out/control-written-on-ios$major.jpg"
+                  echo "===== SIMULATOR iOS $major: reading the control written inside the simulator"
+                  xcrun simctl spawn "$udid" "$out/reader-ios" read "$src/expected.json" "$out/control-written-on-ios$major.jpg" ||
+                    echo "===== SIMULATOR iOS $major: reading its own control stopped with an error"
+                fi
+                xcrun simctl shutdown "$udid" || true
+              else
+                echo "===== SIMULATOR iOS $major: could not be started"
+              fi
+            done
+
+            if [ -n "$failed" ]; then
+              echo "===== macOS: FAILED:$failed see above"
+              exit 1
+            fi
+          } 2>&1 | tee "$report"
+
+      - name: Summary
+        if: always()
+        env:
+          OS_TAG: ${{ matrix.os }}
+        run: |
+          {
+            echo '```'
+            grep -E '^=====|^-----|VERDICT|sees gain map|gain map, ' "$RUNNER_TEMP/gainmap/report-$OS_TAG.txt" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gainmap-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/gainmap/report-*.txt
+            ${{ runner.temp }}/gainmap/*.jpg
+          retention-days: 30
