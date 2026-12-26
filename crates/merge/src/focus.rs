@@ -140,6 +140,11 @@ struct Small {
     wb: Option<[f32; 3]>,
 }
 
+/// The merge error for a frame-sized buffer that couldn't be reserved.
+fn out_of_memory(e: lcc_raster::AllocError) -> MergeError {
+    MergeError::Mismatch(format!("{e}; close other apps or stack smaller photos"))
+}
+
 fn no_pixels(i: usize) -> MergeError {
     MergeError::Decode(format!("photo {} has no pixels", i + 1))
 }
@@ -339,7 +344,7 @@ pub fn stack_focus(n: usize, load: &Loader, opts: &FocusOptions, progress: &Prog
     };
     let (w, h) = (fu.fw, fu.fh);
     let fused = fu.finish();
-    let mut image = Rgb32f::new(w, h);
+    let mut image = Rgb32f::try_new(w, h).map_err(out_of_memory)?;
     image.data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         for (x, p) in row.iter_mut().enumerate() {
             let o = (y * fused.w + x) * 3;
@@ -437,8 +442,10 @@ impl Fuser {
         let too_big = || MergeError::Mismatch(format!("{w} × {h} pixels is too large to stack"));
         let (cw, ch) = (w.div_ceil(m).checked_mul(m).ok_or_else(too_big)?, h.div_ceil(m).checked_mul(m).ok_or_else(too_big)?);
         cw.checked_mul(ch).and_then(|p| p.checked_mul(3)).ok_or_else(too_big)?;
-        let pyramid = |c: usize| (0..=levels).map(|l| Buf::new(cw >> l, ch >> l, c)).collect::<Vec<_>>();
-        Ok(Fuser { fw: w, fh: h, levels, acc: pyramid(3), wsum: pyramid(1), floor: Vec::new(), g: pyramid(3), m: pyramid(1), top: pyramid(1) })
+        // the pyramids are what a stack holds: reserved fallibly, so a frame too large for the machine is an error
+        let pyramid = |c: usize| (0..=levels).map(|l| Buf::try_new(cw >> l, ch >> l, c).map_err(out_of_memory)).collect::<Result<Vec<_>>>();
+        let (acc, wsum, g, m, top) = (pyramid(3)?, pyramid(1)?, pyramid(3)?, pyramid(1)?, pyramid(1)?);
+        Ok(Fuser { fw: w, fh: h, levels, acc, wsum, floor: Vec::new(), g, m, top })
     }
 
     /// Put a frame (`fw × fh`) on the canvas: √(value × `gain`) and validity, resampled through `h`
@@ -729,6 +736,18 @@ mod tests {
         assert!(out.data.iter().all(|p| p.iter().all(|v| v.is_finite())));
         let changed = out.data.iter().zip(&t.data).filter(|(a, b)| (0..3).any(|c| (a[c] - b[c]).abs() > 0.02)).count();
         assert!(changed < 30, "{changed} pixels changed");
+    }
+
+    /// Frames whose pyramids the machine can't hold are an error, not an abort.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn a_frame_past_memory_is_an_error_not_an_abort() {
+        for side in [1usize << 24, 1 << 30] {
+            let e = Fuser::new(side, side).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(e.contains("not enough memory"), "{side}: {e:?}");
+        }
+        // past `usize` altogether: refused before anything is reserved
+        assert!(Fuser::new(usize::MAX - 7, 16).is_err());
     }
 
     #[test]
