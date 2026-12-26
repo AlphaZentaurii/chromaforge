@@ -400,7 +400,15 @@ fn reset(app: &mut LccApp, target: &str) {
     }
     match spec.kind {
         TargetKind::Develop => {
+            // with Apply to Selected the press goes where the turns go: every selected photo, in one step
+            let together = moves_selection(app, spec.kind);
+            if together {
+                begin(app, target);
+            }
             let _ = app.run("develop.resetControl", json!({"control": target}));
+            if together {
+                end(app);
+            }
         }
         TargetKind::Mask => {
             if let Some(field) = ls::targets::mask_field(target) {

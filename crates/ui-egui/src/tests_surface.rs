@@ -1080,3 +1080,22 @@ fn switching_apply_to_selected_mid_turn_takes_effect_at_once() {
     let off_again = turn(&mut h);
     assert!(off_again[0] > on[0] && off_again[1..] == on[1..], "turned off mid-turn: {on:?} → {off_again:?}");
 }
+
+/// With Apply to Selected on, a dial press resets the value on every selected photo, as one undo step.
+#[test]
+fn a_reset_follows_apply_to_selected() {
+    let mut h = demo();
+    let ids = three_selected(&mut h);
+    let start = exposures(&h, &ids);
+    let press = |h: &mut Headless| {
+        run(h, "surface.input", json!({"events": [{"action": "v.light.exposure", "press": true}]}));
+        exposures(h, &ids)
+    };
+    assert_eq!(press(&mut h), [0.0, start[1], start[2]], "off: the active photo only");
+    run(&mut h, "edit.undo", json!({}));
+    run(&mut h, "surface.applyToSelected", json!({"on": true}));
+    assert_eq!(press(&mut h), [0.0, 0.0, 0.0]);
+    assert!(h.app.session.interaction.is_none());
+    run(&mut h, "edit.undo", json!({}));
+    assert_eq!(exposures(&h, &ids), start);
+}
