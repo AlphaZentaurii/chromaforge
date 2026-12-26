@@ -1,5 +1,6 @@
 //! PSD/PSB merged-composite reader (8/16/32-bit gray, RGB, CMYK, indexed, duotone-as-gray;
-//! raw or PackBits RLE; ICC 1039, EXIF 1058, XMP 1060; merged transparency when layer count < 0)
+//! raw or PackBits RLE; ICC 1039, EXIF 1058, XMP 1060; merged transparency as
+//! [`lcc_psd::file::merged_alpha_in_section`] finds it)
 //! and flat-file writer ([`encode`], 8/16-bit gray/RGB).
 
 use crate::convert::{Buf, Meta, Model, Raw, check_size, finish};
@@ -65,18 +66,13 @@ pub(crate) fn decode(bytes: &[u8], opts: &DecodeOptions) -> Result<Decoded> {
 
     let res_len = r.u32()? as usize;
     let res = r.take(res_len)?;
-    let (icc, exif, xmp) = resources(res);
+    let (icc, exif, xmp, named_channels) = resources(res);
 
-    // Negative layer count indicates merged-image transparency.
     let lm_len = if psb { r.u64()? } else { u64::from(r.u32()?) };
     let lm = r.take(usize::try_from(lm_len).map_err(|_| err("truncated"))?)?;
-    let merged_transparency = if lm.len() >= if psb { 10 } else { 6 } {
-        let off = if psb { 8 } else { 4 };
-        let count = i16::from_be_bytes([lm[off], lm[off + 1]]);
-        count < 0
-    } else {
-        false
-    };
+    let ps_version = if psb { lcc_psd::Version::Psb } else { lcc_psd::Version::Psd };
+    let ps_header = lcc_psd::Header::new(ps_version, width as u32, height as u32, channels as u16, depth, lcc_psd::ColorMode::from_u16(mode));
+    let merged_transparency = lcc_psd::file::merged_alpha_in_section(&ps_header, lm, named_channels);
 
     let compression = r.u16()?;
     let bpc = match depth {
@@ -363,7 +359,7 @@ pub(crate) fn header(bytes: &[u8]) -> Result<(u32, u32, u16)> {
     let cm_len = r.u32()? as usize;
     let color_mode_data = r.take(cm_len)?;
     let res_len = r.u32()? as usize;
-    let (_, exif, _) = resources(r.take(res_len)?);
+    let (_, exif, ..) = resources(r.take(res_len)?);
     let lm_len = if psb { r.u64()? as usize } else { r.u32()? as usize };
     r.take(lm_len)?;
     let compression = r.u16()?;
@@ -443,8 +439,10 @@ fn unpackbits(mut src: &[u8], row: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
-fn resources(mut b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>) {
+/// ICC, EXIF and XMP, and whether a resource names the extra channels.
+fn resources(mut b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>, bool) {
     let (mut icc, mut exif, mut xmp) = (None, None, None);
+    let mut named = false;
     while b.len() >= 12 && &b[0..4] == b"8BIM" {
         let id = u16::from_be_bytes([b[4], b[5]]);
         let name_len = b[6] as usize;
@@ -460,12 +458,12 @@ fn resources(mut b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>)
             1039 => icc = Some(data.to_vec()),
             1058 => exif = Some(if data.starts_with(b"Exif\0\0") { data[6..].to_vec() } else { data.to_vec() }),
             1060 => xmp = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string()),
-            _ => {}
+            _ => named |= lcc_psd::resources::ids::ALPHA_CHANNEL_NAMES.contains(&id) && !data.is_empty(),
         }
         let next = start + ((size + 1) & !1);
         b = b.get(next..).unwrap_or(&[]);
     }
-    (icc, exif, xmp)
+    (icc, exif, xmp, named)
 }
 
 #[cfg(test)]
@@ -571,6 +569,9 @@ mod tests {
         // 2 × 2 gray 16-bit with an extra (unused) channel whose data is absent: only the used
         // plane is decoded. Row: repeat run of 4 bytes 0x80 -> samples 0x8080.
         let mut b = header(2, 2, 2, 16, 1, 1);
+        // the channel is named (resource 1006), as a saved selection is: unnamed it would be transparency
+        let names = *b"8BIM\x03\xee\0\0\0\0\0\x02\x01a";
+        b.splice(30..34, (names.len() as u32).to_be_bytes().into_iter().chain(names));
         for _ in 0..4 {
             b.extend_from_slice(&2u16.to_be_bytes());
         }

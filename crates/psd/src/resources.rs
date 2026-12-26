@@ -8,6 +8,9 @@ use crate::io::{Reader, WriteExt, read_pascal, write_pascal};
 pub mod ids {
     /// Resolution info (`ResolutionInfo` structure).
     pub const RESOLUTION_INFO: u16 = 1005;
+    /// The resources that name a document's extra channels: alpha names (1006), Unicode alpha
+    /// names (1045) and alpha identifiers (1053).
+    pub const ALPHA_CHANNEL_NAMES: [u16; 3] = [1006, 1045, 1053];
     /// Target layer index.
     pub const LAYER_STATE: u16 = 1024;
     /// Layer group ids (one u16 per layer).
